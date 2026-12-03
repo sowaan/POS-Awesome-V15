@@ -934,9 +934,55 @@ def search_invoices_for_return(
     return {"invoices": data, "has_more": has_more}
 
 
+def _check_orders_can_be_combined(order_names):
+    """One invoice has one customer, one set of taxes and one discount.
+
+    Mapping several orders keeps only the last order's values for these, so
+    anything that differs would be billed wrongly.
+    """
+    orders = [frappe.get_doc("Sales Order", name) for name in order_names]
+
+    def tax_rows(order):
+        return [
+            (t.charge_type, t.account_head, flt(t.rate), cint(t.included_in_print_rate), t.row_id or "")
+            for t in order.taxes
+        ]
+
+    first = orders[0]
+    for order in orders:
+        if order.customer != first.customer:
+            frappe.throw(_("Please select orders of one customer only"))
+        if (
+            order.company != first.company
+            or order.currency != first.currency
+            or flt(order.conversion_rate) != flt(first.conversion_rate)
+        ):
+            frappe.throw(_("Orders with a different company, currency or exchange rate cannot be combined"))
+        if tax_rows(order) != tax_rows(first) or any(t.charge_type == "Actual" for t in order.taxes):
+            frappe.throw(
+                _("Order {0} has different or fixed taxes and charges. Please bill it separately").format(
+                    order.name
+                )
+            )
+        if flt(order.discount_amount) or flt(order.additional_discount_percentage):
+            frappe.throw(
+                _("Order {0} has an additional discount. Please bill it separately").format(order.name)
+            )
+
+
 @frappe.whitelist()
 def create_sales_invoice_from_order(sales_order):
-    sales_invoice = make_sales_invoice(sales_order, ignore_permissions=True)
+    """Create one draft invoice from a Sales Order, or from a list of them."""
+    if isinstance(sales_order, str) and sales_order.startswith("["):
+        sales_order = json.loads(sales_order)
+    order_names = [sales_order] if isinstance(sales_order, str) else list(dict.fromkeys(sales_order))
+
+    if len(order_names) > 1:
+        _check_orders_can_be_combined(order_names)
+
+    sales_invoice = None
+    for order_name in order_names:
+        sales_invoice = make_sales_invoice(order_name, target_doc=sales_invoice, ignore_permissions=True)
     sales_invoice.save()
     return sales_invoice
 

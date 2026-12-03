@@ -1,5 +1,48 @@
-const CACHE_NAME = "posawesome-cache-v2";
+const CACHE_NAME = "posawesome-cache-v3";
 const MAX_CACHE_ITEMS = 1000;
+const APP_FILES = "/assets/posawesome/";
+const APP_FILE_TIMEOUT = 4000;
+
+// The app files keep the same URL after an update, so a saved copy must never win
+// over the server. Use it only when the server cannot be reached or is too slow.
+function withoutBrowserCache(resp) {
+	// The server may allow keeping a file for a year. Without this the browser's own
+	// memory would answer, and this worker would not be asked again.
+	const headers = new Headers(resp.headers);
+	headers.set("Cache-Control", "no-cache");
+	return new Response(resp.body, { status: resp.status, statusText: resp.statusText, headers });
+}
+
+async function getAppFile(event) {
+	const network = (async () => {
+		// no-cache: ask the server if the file changed, even if the browser has a copy
+		const answer = await fetch(event.request.url, { cache: "no-cache", credentials: "same-origin" });
+		const resp = withoutBrowserCache(answer);
+		if (resp.status === 200) {
+			try {
+				const cache = await caches.open(CACHE_NAME);
+				await cache.put(event.request, resp.clone());
+				await enforceCacheLimit(cache);
+			} catch (e) {
+				console.warn("SW cache put failed", e);
+			}
+		}
+		return resp;
+	})();
+	// Keep going after a timeout so the next load has the new file
+	event.waitUntil(network.catch(() => {}));
+
+	const cached = await caches.match(event.request);
+	if (!cached) return network;
+
+	const timeout = new Promise((resolve) => setTimeout(() => resolve(cached), APP_FILE_TIMEOUT));
+	try {
+		const resp = await Promise.race([network, timeout]);
+		return resp.ok ? resp : cached;
+	} catch {
+		return cached;
+	}
+}
 
 async function enforceCacheLimit(cache) {
 	const keys = await cache.keys();
@@ -32,9 +75,9 @@ self.addEventListener("install", (event) => {
 			await Promise.all(
 				resources.map(async (url) => {
 					try {
-						const resp = await fetch(url);
+						const resp = await fetch(url, { cache: "no-cache" });
 						if (resp && resp.ok) {
-							await cache.put(url, resp.clone());
+							await cache.put(url, withoutBrowserCache(resp));
 						}
 					} catch (err) {
 						console.warn("SW install failed to fetch", url, err);
@@ -91,6 +134,11 @@ self.addEventListener("fetch", (event) => {
 				}
 			})(),
 		);
+		return;
+	}
+
+	if (url.origin === self.location.origin && url.pathname.startsWith(APP_FILES)) {
+		event.respondWith(getAppFile(event).catch(() => Response.error()));
 		return;
 	}
 

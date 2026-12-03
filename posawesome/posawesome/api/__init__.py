@@ -40,6 +40,7 @@ from .payments import (
     get_available_credit,
 )
 from .sales_orders import (
+    get_order,
     search_orders,
     submit_sales_order,
     update_sales_order,

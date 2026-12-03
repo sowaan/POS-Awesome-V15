@@ -2,11 +2,12 @@
 # For license information, please see license.txt
 
 import json
+import re
 
 import frappe
 from erpnext.accounts.party import get_party_account
 from erpnext.selling.doctype.sales_order.sales_order import make_sales_invoice
-from frappe.utils import getdate, nowdate
+from frappe.utils import cint, getdate, nowdate
 
 from posawesome.posawesome.api.payment_entry import create_payment_entry
 
@@ -17,27 +18,67 @@ def _payment_entry_job(order_name, payments):
     _create_payment_entries(so_doc, payments)
 
 
+ORDER_SORT_FIELDS = ("customer_name", "transaction_date", "name")
+MAX_ORDERS_PER_PAGE = 100
+
+
 @frappe.whitelist()
-def search_orders(company, currency, order_name=None):
+def search_orders(company, currency, order_name=None, start=0, page_length=50, sort_by=None, sort_desc=0):
+    """Return one page of unbilled Sales Orders as {"orders": [...], "has_more": bool}.
+
+    order_name is matched against the order ID and the customer, or the date when
+    it is a full date. page_length 0 means all orders. Only the list columns are sent: a site can have 100,000+
+    orders, so the one the cashier picks is loaded by get_order().
+    """
     filters = {
         "billing_status": ["in", ["Not Billed", "Partly Billed"]],
         "docstatus": 1,
         "company": company,
         "currency": currency,
     }
-    if order_name:
-        filters["name"] = ["like", f"%{order_name}%"]
-    orders_list = frappe.get_list(
+
+    or_filters = []
+    words = (order_name or "").split()
+    if words:
+        pattern = "%" + "%".join(words) + "%"
+        or_filters = [[field, "like", pattern] for field in ("name", "customer", "customer_name")]
+        if len(words) == 1 and re.fullmatch(r"\d{4}-\d{2}-\d{2}", words[0]):
+            try:
+                or_filters.append(["transaction_date", "=", str(getdate(words[0]))])
+            except Exception:
+                # Not a real date (e.g. 2026-13-45), so only search the text
+                pass
+
+    # name keeps the order fixed between pages when the first column is equal
+    direction = "desc" if cint(sort_desc) else "asc"
+    sort_field = sort_by if sort_by in ORDER_SORT_FIELDS else "customer"
+    order_by = f"{sort_field} {direction}"
+    if sort_field != "name":
+        order_by += ", name asc"
+
+    page_length = min(max(cint(page_length), 0), MAX_ORDERS_PER_PAGE)
+    start = max(cint(start), 0) if page_length else 0
+    # One extra row tells us if there is a next page, without counting every order
+    orders = frappe.get_list(
         "Sales Order",
         filters=filters,
-        fields=["name"],
-        limit_page_length=0,
-        order_by="customer",
+        or_filters=or_filters,
+        fields=["name", "customer", "customer_name", "transaction_date", "grand_total", "currency"],
+        limit_start=start,
+        limit_page_length=page_length + 1 if page_length else 0,
+        order_by=order_by,
     )
-    data = []
-    for order in orders_list:
-        data.append(frappe.get_doc("Sales Order", order["name"]))
-    return data
+    if not page_length:
+        return {"orders": orders, "has_more": False}
+    return {"orders": orders[:page_length], "has_more": len(orders) > page_length}
+
+
+@frappe.whitelist()
+def get_order(order_name):
+    """Return one complete Sales Order, including its items."""
+    order = frappe.get_doc("Sales Order", order_name)
+    order.check_permission("read")
+    return order
 
 
 def _map_delivery_dates(data):

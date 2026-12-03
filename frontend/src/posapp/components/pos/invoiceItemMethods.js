@@ -707,7 +707,7 @@ export default {
 			await frappe.call({
 				method: "posawesome.posawesome.api.invoices.create_sales_invoice_from_order",
 				args: {
-					sales_order: this.invoice_doc.name,
+					sales_order: this.invoice_doc.posa_sales_orders || this.invoice_doc.name,
 				},
 				// async: false,
 				callback: function (r) {
@@ -721,10 +721,32 @@ export default {
 		}
 		const Items = [];
 		const updatedItemsData = this.get_invoice_items();
+
+		// Match each invoice row to its own cart row. The same item can be in the cart
+		// more than once (e.g. from two orders), so the item code alone is not enough.
+		const unmatched = new Set(updatedItemsData);
+		const orderRows = new Map(this.items.map((item) => [item.posa_row_id, item.so_detail]));
+		const takeMatch = (test) => {
+			const match = updatedItemsData.find((row) => unmatched.has(row) && test(row));
+			if (match) unmatched.delete(match);
+			return match;
+		};
+		const matches = new Map();
+		const matchRows = (test) =>
+			doc.items.forEach((item) => {
+				if (matches.has(item)) return;
+				const match = takeMatch((row) => test(item, row));
+				if (match) matches.set(item, match);
+			});
+		matchRows((item, row) => item.so_detail && orderRows.get(row.posa_row_id) === item.so_detail);
+		matchRows((item, row) => item.posa_row_id && item.posa_row_id === row.posa_row_id);
+		matchRows(
+			(item, row) =>
+				item.item_code === row.item_code && !(item.so_detail && orderRows.get(row.posa_row_id)),
+		);
+
 		doc.items.forEach((item) => {
-			const updatedData = updatedItemsData.find(
-				(updatedItem) => updatedItem.item_code === item.item_code,
-			);
+			const updatedData = matches.get(item);
 			if (updatedData) {
 				item.item_code = updatedData.item_code;
 				item.posa_row_id = updatedData.posa_row_id;
@@ -749,15 +771,8 @@ export default {
 			}
 		});
 
-		doc.items = Items;
-		const newItems = [...doc.items];
-		const existingItemCodes = new Set(newItems.map((item) => item.item_code));
-		updatedItemsData.forEach((updatedItem) => {
-			if (!existingItemCodes.has(updatedItem.item_code)) {
-				newItems.push(updatedItem);
-			}
-		});
-		doc.items = newItems;
+		// Rows left over were added in the cart by the cashier
+		doc.items = [...Items, ...unmatched];
 		doc.update_stock = 1;
 		doc.is_pos = 1;
 		doc.payments = this.get_payments();
@@ -1457,22 +1472,9 @@ export default {
 		});
 	},
 
-	// Get draft orders from backend
+	// Open the sales order popup; it loads its own list
 	get_draft_orders() {
-		var vm = this;
-		frappe.call({
-			method: "posawesome.posawesome.api.sales_orders.search_orders",
-			args: {
-				company: this.pos_profile.company,
-				currency: this.pos_profile.currency,
-			},
-			async: false,
-			callback: function (r) {
-				if (r.message) {
-					vm.eventBus.emit("open_orders", r.message);
-				}
-			},
-		});
+		this.eventBus.emit("open_orders", { pos_profile: this.pos_profile });
 	},
 
 	// Open returns dialog
