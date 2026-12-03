@@ -39,16 +39,24 @@
 				:label="frappe._('Delivery Charges Rate')"
 				class="pos-themed-input sleek-field"
 				hide-details
-				:model-value="formatCurrency(delivery_charges_rate)"
+				inputmode="decimal"
+				:model-value="rateFocused ? rateText : formatCurrency(delivery_charges_rate)"
 				:prefix="currencySymbol()"
-				disabled
+				:disabled="readonly || !selected_delivery_charge"
+				@update:model-value="onRateInput"
+				@focus="onRateFocus"
+				@blur="rateFocused = false"
+				@keydown.enter="$event.target.blur()"
 			></v-text-field>
 		</v-col>
 	</v-row>
 </template>
 
 <script>
+import { formatUtils } from "../../format.js";
+
 export default {
+	emits: ["update:selected_delivery_charge", "update:delivery_charges_rate"],
 	props: {
 		pos_profile: Object,
 		delivery_charges: Array,
@@ -62,6 +70,8 @@ export default {
 	data() {
 		return {
 			internal_selected_delivery_charge: this.selected_delivery_charge,
+			rateFocused: false,
+			rateText: "", // Raw text while the cashier is typing
 		};
 	},
 	computed: {},
@@ -73,6 +83,19 @@ export default {
 	methods: {
 		onUpdate(val) {
 			this.$emit("update:selected_delivery_charge", val);
+		},
+		onRateFocus(event) {
+			this.rateText = String(this.delivery_charges_rate || 0);
+			this.rateFocused = true;
+			const input = event.target;
+			this.$nextTick(() => input?.select?.());
+		},
+		// Update on every key so the total is right even if Pay is opened by shortcut
+		onRateInput(val) {
+			this.rateText = val ?? "";
+			const text = formatUtils.fromArabicNumerals(String(this.rateText)).replace(/,/g, "");
+			const rate = parseFloat(text);
+			this.$emit("update:delivery_charges_rate", rate > 0 ? rate : 0);
 		},
 	},
 };

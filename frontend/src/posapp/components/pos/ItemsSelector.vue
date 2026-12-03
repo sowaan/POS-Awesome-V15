@@ -1914,9 +1914,7 @@ export default {
 
 			// Derive the searchable code and detect scale barcode
 			const search = this.get_search(this.first_search);
-			const isScaleBarcode =
-				this.pos_profile?.posa_scale_barcode_start &&
-				this.first_search.startsWith(this.pos_profile.posa_scale_barcode_start);
+			const isScaleBarcode = this.is_scale_barcode(this.first_search);
 			this.search = search;
 
 			const qty = parseFloat(this.get_item_qty(this.first_search));
@@ -2095,16 +2093,26 @@ export default {
 				vm.search_from_scanner = false;
 			}
 		}, 300),
+		// A scale barcode is all digits: prefix + item code + 5 qty digits + 1 check digit.
+		// Anything shorter that happens to start with the prefix is an ordinary
+		// item code (e.g. item 1666 when the prefix is 1).
+		is_scale_barcode(code) {
+			// Int field: 0 means the prefix is not set
+			const prefix = String(this.pos_profile?.posa_scale_barcode_start || "");
+			return (
+				Boolean(prefix) &&
+				/^\d+$/.test(code) &&
+				code.startsWith(prefix) &&
+				code.length > prefix.length + 6
+			);
+		},
 		get_item_qty(first_search) {
 			const qtyVal = this.qty != null ? this.qty : 1;
 			let scal_qty = Math.abs(qtyVal);
-			const prefix_len = this.pos_profile.posa_scale_barcode_start?.length || 0;
 
-			if (first_search.startsWith(this.pos_profile.posa_scale_barcode_start)) {
-				// Determine item code length dynamically based on EAN-13 structure:
-				// prefix + item_code + 5 qty digits + 1 check digit
-				const item_code_len = first_search.length - prefix_len - 6;
-				let pesokg1 = first_search.substr(prefix_len + item_code_len, 5);
+			if (this.is_scale_barcode(first_search)) {
+				// The last 6 digits are 5 qty digits + 1 check digit
+				let pesokg1 = first_search.slice(-6, -1);
 				let pesokg;
 				if (pesokg1.startsWith("0000")) {
 					pesokg = "0.00" + pesokg1.substr(4);
@@ -2126,13 +2134,11 @@ export default {
 		},
 		get_search(first_search) {
 			if (!first_search) return "";
-			const prefix_len = this.pos_profile.posa_scale_barcode_start?.length || 0;
-			if (!first_search.startsWith(this.pos_profile.posa_scale_barcode_start)) {
+			if (!this.is_scale_barcode(first_search)) {
 				return first_search;
 			}
-			// Calculate item code length from total barcode length
-			const item_code_len = first_search.length - prefix_len - 6;
-			return first_search.substr(0, prefix_len + item_code_len);
+			// Drop the 5 qty digits + 1 check digit, keeping prefix + item code
+			return first_search.slice(0, -6);
 		},
 		esc_event() {
 			this.search = null;
@@ -2676,10 +2682,7 @@ export default {
 			// Handle scale barcodes by extracting the item code and quantity
 			let searchCode = scannedCode;
 			let qtyFromBarcode = null;
-			if (
-				this.pos_profile?.posa_scale_barcode_start &&
-				scannedCode.startsWith(this.pos_profile.posa_scale_barcode_start)
-			) {
+			if (this.is_scale_barcode(scannedCode)) {
 				searchCode = this.get_search(scannedCode);
 				qtyFromBarcode = parseFloat(this.get_item_qty(scannedCode));
 			}

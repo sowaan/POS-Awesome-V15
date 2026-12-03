@@ -52,5 +52,6 @@ def remove_delivery_charges_field():
     # Remove posa_delivery_charges field from Sales Invoice
     frappe.db.delete("Custom Field", "Sales Invoice-posa_delivery_charges")
     frappe.db.delete("Custom Field", "Sales Invoice-posa_delivery_charges_rate")
+    frappe.db.delete("Custom Field", "Sales Invoice-posa_manual_delivery_rate")
     frappe.db.commit()
     print("Removed delivery charges fields from Sales Invoice")

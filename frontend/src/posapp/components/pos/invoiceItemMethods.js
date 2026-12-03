@@ -238,6 +238,7 @@ export default {
 		this.discount_amount = data.discount_amount;
 		this.additional_discount_percentage = data.additional_discount_percentage;
 		this.additional_discount = data.discount_amount;
+		this.restore_delivery_charges();
 
 		if (this.items.length > 0) {
 			this.items.forEach((item) => {
@@ -641,6 +642,7 @@ export default {
 		doc.posa_coupons = this.posa_coupons;
 		doc.posa_delivery_charges = this.selected_delivery_charge?.name || null;
 		doc.posa_delivery_charges_rate = this.delivery_charges_rate || 0;
+		doc.posa_manual_delivery_rate = this.selected_delivery_charge && this.manual_delivery_rate ? 1 : 0;
 		doc.posting_date = this.formatDateForBackend(this.posting_date_display);
 
 		// Add flags to ensure proper rate handling

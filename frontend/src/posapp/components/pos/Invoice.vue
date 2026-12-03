@@ -65,6 +65,7 @@
 							update_delivery_charges();
 						}
 					"
+					@update:delivery_charges_rate="set_manual_delivery_rate"
 				/>
 
 				<!-- Posting Date and Customer Balance Section -->
@@ -386,6 +387,7 @@ export default {
 			delivery_charges: [], // List of delivery charges
 			base_delivery_charges_rate: 0, // Delivery charge in company currency
 			delivery_charges_rate: 0, // Selected delivery charge rate
+			manual_delivery_rate: false, // Cashier typed the delivery rate by hand
 			selected_delivery_charge: "", // Selected delivery charge object
 			invoice_posting_date: false, // Posting date dialog
 			posting_date: frappe.datetime.nowdate(), // Invoice posting date
@@ -633,14 +635,10 @@ export default {
 			var vm = this;
 			if (!this.pos_profile || !this.customer || !this.pos_profile.posa_use_delivery_charges) {
 				this.delivery_charges = [];
-				this.base_delivery_charges_rate = 0;
-				this.delivery_charges_rate = 0;
-				this.selected_delivery_charge = "";
+				this.reset_delivery_charges();
 				return;
 			}
-			this.base_delivery_charges_rate = 0;
-			this.delivery_charges_rate = 0;
-			this.selected_delivery_charge = "";
+			this.restore_delivery_charges();
 			try {
 				const r = await frappe.call({
 					method: "posawesome.posawesome.api.offers.get_applicable_delivery_charges",
@@ -658,6 +656,40 @@ export default {
 				console.error("Failed to fetch delivery charges", error);
 			}
 		},
+		reset_delivery_charges() {
+			this.base_delivery_charges_rate = 0;
+			this.delivery_charges_rate = 0;
+			this.manual_delivery_rate = false;
+			this.selected_delivery_charge = "";
+		},
+		// Bring back the charge saved on a loaded draft. Any other invoice starts without one.
+		restore_delivery_charges() {
+			this.reset_delivery_charges();
+			const doc = this.invoice_doc;
+			if (
+				!this.pos_profile?.posa_use_delivery_charges ||
+				!doc?.posa_delivery_charges ||
+				doc.is_return ||
+				doc.customer !== this.customer
+			) {
+				return;
+			}
+			const rate = this.flt(doc.posa_delivery_charges_rate, this.currency_precision);
+			this.base_delivery_charges_rate = rate * (doc.conversion_rate || 1);
+			this.delivery_charges_rate = rate;
+			this.manual_delivery_rate = Boolean(Number(doc.posa_manual_delivery_rate));
+			this.selected_delivery_charge = {
+				name: doc.posa_delivery_charges,
+				rate: this.base_delivery_charges_rate,
+			};
+		},
+		// Use the amount typed by the cashier (in the invoice currency)
+		set_manual_delivery_rate(rate) {
+			this.manual_delivery_rate = true;
+			this.delivery_charges_rate = this.flt(rate, this.currency_precision);
+			// Keep the company-currency value in step so a currency change converts it
+			this.base_delivery_charges_rate = this.delivery_charges_rate * (this.conversion_rate || 1);
+		},
 		deliveryChargesFilter(itemText, queryText, itemRow) {
 			const item = itemRow.raw;
 			console.log("dl charges", item);
@@ -666,6 +698,8 @@ export default {
 			return textOne.indexOf(searchText) > -1;
 		},
 		update_delivery_charges() {
+			// A newly picked charge starts at its own rate
+			this.manual_delivery_rate = false;
 			if (this.selected_delivery_charge) {
 				this.base_delivery_charges_rate = this.selected_delivery_charge.rate;
 			} else {

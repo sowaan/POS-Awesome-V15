@@ -435,7 +435,9 @@ export function useItemAddition() {
 		context.discount_amount = 0;
 		context.additional_discount = 0;
 		context.additional_discount_percentage = 0;
+		context.base_delivery_charges_rate = 0;
 		context.delivery_charges_rate = 0;
+		context.manual_delivery_rate = false;
 		context.selected_delivery_charge = "";
 		// Reset posting date to today
 		context.posting_date = frappe.datetime.nowdate();

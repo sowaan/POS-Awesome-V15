@@ -16,6 +16,8 @@
 								:label="frappe._('Order ID')"
 								hide-details
 								v-model="order_name"
+								@keydown.enter="search_orders"
+								@click:clear="clear_search"
 								density="compact"
 								clearable
 								class="mx-4 pos-themed-input"
@@ -25,6 +27,7 @@
 								class="ml-2"
 								color="primary"
 								theme="dark"
+								:loading="searching"
 								@click="search_orders"
 								>{{ __("Search") }}</v-btn
 							>
@@ -77,6 +80,7 @@ export default {
 		selected: [],
 		dialog_data: {},
 		order_name: "",
+		searching: false,
 		headers: [
 			{
 				title: __("Customer"),
@@ -121,21 +125,31 @@ export default {
 			this.selected = [];
 		},
 
-		search_orders() {
-			frappe.call({
-				method: "posawesome.posawesome.api.sales_orders.search_orders",
-				args: {
-					order_name: vm.order_name,
-					company: this.pos_profile.company,
-					currency: this.pos_profile.currency,
-				},
-				async: false,
-				callback: function (r) {
-					if (r.message) {
-						vm.dialog_data = r.message;
-					}
-				},
-			});
+		clear_search() {
+			this.order_name = "";
+			this.search_orders();
+		},
+
+		async search_orders() {
+			if (this.searching) return;
+			this.searching = true;
+			try {
+				const r = await frappe.call({
+					method: "posawesome.posawesome.api.sales_orders.search_orders",
+					args: {
+						order_name: (this.order_name || "").trim(),
+						company: this.pos_profile.company,
+						currency: this.pos_profile.currency,
+					},
+				});
+				// An order picked earlier may not be in the new list
+				this.clearSelected();
+				this.dialog_data = r.message || [];
+			} catch (error) {
+				console.error("Failed to search sales orders", error);
+			} finally {
+				this.searching = false;
+			}
 		},
 
 		async submit_dialog() {

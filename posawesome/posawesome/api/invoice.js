@@ -9,4 +9,8 @@ frappe.ui.form.on("Sales Invoice", {
 			};
 		});
 	},
+	// Picking another charge by hand goes back to that charge's own rate.
+	posa_delivery_charges: function (frm) {
+		frm.set_value("posa_manual_delivery_rate", 0);
+	},
 });

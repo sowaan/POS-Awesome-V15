@@ -145,8 +145,18 @@ def set_patient(doc):
         doc.patient = patient_list[0].name
 
 
+def has_manual_delivery_rate(doc):
+    """True when the cashier typed the delivery rate instead of using the default.
+
+    A typed rate may be 0 (free delivery), so the rate alone cannot tell us.
+    """
+    return bool(doc.posa_delivery_charges and cint(doc.get("posa_manual_delivery_rate")))
+
+
 def auto_set_delivery_charges(doc):
     if not doc.pos_profile:
+        return
+    if has_manual_delivery_rate(doc):
         return
     if not frappe.get_cached_value("POS Profile", doc.pos_profile, "posa_auto_set_delivery_charges"):
         return
@@ -190,19 +200,25 @@ def calc_delivery_charges(doc):
             return
     if not doc.posa_delivery_charges:
         doc.posa_delivery_charges_rate = 0
+        doc.posa_manual_delivery_rate = 0
 
     charges_doc = None
     if doc.posa_delivery_charges:
         charges_doc = frappe.get_cached_doc("Delivery Charges", doc.posa_delivery_charges)
-        doc.posa_delivery_charges_rate = charges_doc.default_rate
-        charges_profile = next((i for i in charges_doc.profiles if i.pos_profile == doc.pos_profile), None)
-        if charges_profile:
-            doc.posa_delivery_charges_rate = charges_profile.rate
-        conversion_rate = doc.conversion_rate or 1
-        doc.posa_delivery_charges_rate = flt(
-            doc.posa_delivery_charges_rate / conversion_rate,
-            doc.precision("posa_delivery_charges_rate"),
-        )
+        if has_manual_delivery_rate(doc):
+            # Typed by the cashier, so already in the invoice currency.
+            rate = flt(doc.posa_delivery_charges_rate)
+            if rate < 0:
+                frappe.throw(_("Delivery Charges Rate cannot be negative"))
+        else:
+            rate = charges_doc.default_rate
+            charges_profile = next(
+                (i for i in charges_doc.profiles if i.pos_profile == doc.pos_profile), None
+            )
+            if charges_profile:
+                rate = charges_profile.rate
+            rate = flt(rate) / (doc.conversion_rate or 1)
+        doc.posa_delivery_charges_rate = flt(rate, doc.precision("posa_delivery_charges_rate"))
 
     if old_doc and old_doc.posa_delivery_charges:
         old_charges = next(
