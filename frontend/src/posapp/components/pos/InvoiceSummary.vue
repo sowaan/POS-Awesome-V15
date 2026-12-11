@@ -4,8 +4,8 @@
 		style="resize: vertical; overflow: auto"
 	>
 		<v-row dense>
-			<!-- Summary Info -->
-			<v-col cols="12" md="7">
+			<!-- Summary Info (can be hidden in the POS Profile) -->
+			<v-col cols="12" md="7" v-if="!hide_summary_fields">
 				<v-row dense>
 					<!-- Total Qty -->
 					<v-col cols="6">
@@ -91,9 +91,9 @@
 			</v-col>
 
 			<!-- Action Buttons -->
-			<v-col cols="12" md="5">
+			<v-col cols="12" :md="hide_summary_fields ? 12 : 5">
 				<v-row dense>
-					<v-col cols="6">
+					<v-col cols="6" :md="button_md">
 						<v-btn
 							block
 							color="accent"
@@ -106,7 +106,7 @@
 							{{ __("Save & Clear") }}
 						</v-btn>
 					</v-col>
-					<v-col cols="6">
+					<v-col cols="6" :md="button_md">
 						<v-btn
 							block
 							color="warning"
@@ -119,7 +119,7 @@
 							{{ __("Load Drafts") }}
 						</v-btn>
 					</v-col>
-					<v-col cols="6" v-if="pos_profile.custom_allow_select_sales_order == 1">
+					<v-col cols="6" :md="button_md" v-if="pos_profile.custom_allow_select_sales_order == 1">
 						<v-btn
 							block
 							color="info"
@@ -132,7 +132,7 @@
 							{{ __("Select S.O") }}
 						</v-btn>
 					</v-col>
-					<v-col cols="6">
+					<v-col cols="6" :md="button_md">
 						<v-btn
 							block
 							color="error"
@@ -145,7 +145,7 @@
 							{{ __("Cancel Sale") }}
 						</v-btn>
 					</v-col>
-					<v-col cols="6" v-if="pos_profile.posa_allow_return == 1">
+					<v-col cols="6" :md="button_md" v-if="pos_profile.posa_allow_return == 1">
 						<v-btn
 							block
 							color="secondary"
@@ -158,7 +158,7 @@
 							{{ __("Sales Return") }}
 						</v-btn>
 					</v-col>
-					<v-col cols="6" v-if="pos_profile.posa_allow_print_draft_invoices">
+					<v-col cols="6" :md="button_md" v-if="pos_profile.posa_allow_print_draft_invoices">
 						<v-btn
 							block
 							color="primary"
@@ -232,6 +232,13 @@ export default {
 		"show-payment",
 	],
 	computed: {
+		hide_summary_fields() {
+			return Boolean(this.pos_profile?.posa_hide_invoice_summary_fields);
+		},
+		// With the summary hidden the buttons get the whole width
+		button_md() {
+			return this.hide_summary_fields ? 3 : 6;
+		},
 		hide_qty_decimals() {
 			try {
 				const saved = localStorage.getItem("posawesome_item_selector_settings");

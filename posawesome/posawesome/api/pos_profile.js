@@ -27,6 +27,12 @@ frappe.ui.form.on("POS Profile", {
 				]
 			};
 		});
+		// Only ledger accounts of this profile's company
+		frm.set_query("custom_fbr_1_ruppe_gl_account", function() {
+			return {
+				filters: { company: frm.doc.company, is_group: 0, disabled: 0 },
+			};
+		});
 		frm.set_query("posa_offline_print_format", function() {
 			return {
 				filters: [

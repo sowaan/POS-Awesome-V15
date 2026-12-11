@@ -1016,22 +1016,14 @@ export default {
 				console.log("Cleared sales_team");
 			}
 		},
-		// Watch is_credit_sale to reset cash payments
+		// Credit sale: the customer pays later, so no cash is taken now
 		is_credit_sale(newVal) {
+			if (!this.invoice_doc?.payments) return;
 			if (newVal) {
-				// If credit sale is enabled, set cash payment to 0
-				this.invoice_doc.payments.forEach((payment) => {
-					if (payment.mode_of_payment.toLowerCase() === "cash") {
-						payment.amount = 0;
-					}
-				});
-			} else {
-				// If credit sale is disabled, set cash payment to invoice total
-				this.invoice_doc.payments.forEach((payment) => {
-					if (payment.mode_of_payment.toLowerCase() === "cash") {
-						payment.amount = this.invoice_doc.rounded_total || this.invoice_doc.grand_total;
-					}
-				});
+				this.reset_cash_payments();
+			} else if (!this.invoice_doc.payments.some((payment) => this.flt(payment.amount))) {
+				// Nothing paid yet: put the invoice total back on the default payment
+				this.refresh_default_payment();
 			}
 		},
 		// Watch is_credit_return to toggle cashback payments
@@ -1147,11 +1139,17 @@ export default {
 				this.highlightSubmit = false;
 			}
 		},
+		// Cash-type payment methods, whatever they are called (e.g. "Cash In Drawer - APPL")
+		is_cash_payment(payment) {
+			if (payment.type) return payment.type === "Cash";
+			return (payment.mode_of_payment || "").toLowerCase().includes("cash");
+		},
 		// Reset all cash payments to zero
 		reset_cash_payments() {
 			this.invoice_doc.payments.forEach((payment) => {
-				if (payment.mode_of_payment.toLowerCase() === "cash") {
+				if (this.is_cash_payment(payment)) {
 					payment.amount = 0;
+					if (payment.base_amount !== undefined) payment.base_amount = 0;
 				}
 			});
 		},
