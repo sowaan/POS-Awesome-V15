@@ -14,7 +14,7 @@ from erpnext.stock.get_item_details import (
     get_item_tax_template,
 )
 from frappe import _
-from frappe.utils import cstr, flt, get_datetime, nowdate
+from frappe.utils import cint, cstr, flt, get_datetime, nowdate
 from frappe.utils.background_jobs import enqueue
 from frappe.utils.caching import redis_cache
 
@@ -76,7 +76,11 @@ def get_available_qty(items):
         if not item_code or not warehouse:
             continue
 
-        if batch_no:
+        is_stock_item = cint(frappe.get_cached_value("Item", item_code, "is_stock_item"))
+        if not is_stock_item:
+            # Service item: no stock to check
+            available_qty = 0
+        elif batch_no:
             available_qty = get_batch_qty(batch_no, warehouse) or 0
         else:
             available_qty = get_stock_availability(item_code, warehouse)
@@ -86,6 +90,7 @@ def get_available_qty(items):
                 "item_code": item_code,
                 "warehouse": warehouse,
                 "available_qty": flt(available_qty),
+                "is_stock_item": is_stock_item,
             }
         )
 

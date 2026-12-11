@@ -66,6 +66,10 @@ export function validateStockForOfflineInvoice(items) {
 	const invalidItems = [];
 
 	items.forEach((item) => {
+		// Service (non-stock) items are not stock-checked
+		if (item.is_stock_item !== undefined && item.is_stock_item !== null && !Number(item.is_stock_item)) {
+			return;
+		}
 		const itemCode = item.item_code;
 		const requestedQty = Math.abs(item.qty || 0);
 		const currentStock = stockCache[itemCode]?.actual_qty || 0;

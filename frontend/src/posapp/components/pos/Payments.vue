@@ -1308,7 +1308,16 @@ export default {
 			// Validate stock availability before submitting
 			if (!isOffline()) {
 				try {
-					const itemsToCheck = this.invoice_doc.items.filter((it) => !it.is_bundle);
+					// Service (non-stock) items are not stock-checked
+					const itemsToCheck = this.invoice_doc.items.filter(
+						(it) =>
+							!it.is_bundle &&
+							!(
+								it.is_stock_item !== undefined &&
+								it.is_stock_item !== null &&
+								!Number(it.is_stock_item)
+							),
+					);
 					const stockCheck = await frappe.call({
 						method: "posawesome.posawesome.api.invoices.validate_cart_items",
 						args: { items: JSON.stringify(itemsToCheck) },

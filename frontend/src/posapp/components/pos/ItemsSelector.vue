@@ -1958,7 +1958,12 @@ export default {
 							: null;
 				const requestedQty = Math.abs(new_item.qty || 1);
 
-				if (availableQty !== null && availableQty < requestedQty) {
+				const isServiceItem =
+					new_item.is_stock_item !== undefined &&
+					new_item.is_stock_item !== null &&
+					!Number(new_item.is_stock_item);
+
+				if (!isServiceItem && availableQty !== null && availableQty < requestedQty) {
 					const negativeStockEnabled = this.isNegativeStockEnabled();
 					const shouldBlock =
 						!negativeStockEnabled &&
@@ -2821,7 +2826,12 @@ export default {
 						? newItem.actual_qty
 						: null;
 
-			if (availableQty !== null && availableQty < requestedQty) {
+			const isServiceItem =
+				newItem.is_stock_item !== undefined &&
+				newItem.is_stock_item !== null &&
+				!Number(newItem.is_stock_item);
+
+			if (!isServiceItem && availableQty !== null && availableQty < requestedQty) {
 				const formattedAvailable = this.format_number
 					? this.format_number(availableQty, this.hide_qty_decimals ? 0 : this.float_precision)
 					: availableQty;

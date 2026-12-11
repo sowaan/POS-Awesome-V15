@@ -2035,8 +2035,24 @@ export default {
 		}
 	},
 
+	// True when the item is a service (non-stock) item: these never get stock limits
+	is_service_item(item) {
+		if (!item || item.is_stock_item === undefined || item.is_stock_item === null) return false;
+		return !Number(item.is_stock_item);
+	},
+
+	// Remove any stock limit from a service item
+	clear_qty_limits(item) {
+		delete item.max_qty;
+		item.disable_increment = false;
+	},
+
 	// Update quantity limits based on available stock
 	update_qty_limits(item) {
+		if (this.is_service_item(item)) {
+			this.clear_qty_limits(item);
+			return;
+		}
 		if (item && item.available_qty !== undefined) {
 			item.max_qty = flt(item.available_qty / (item.conversion_factor || 1));
 
@@ -2070,10 +2086,15 @@ export default {
 	// Fetch available stock for an item and cache it
 	async fetch_available_qty(item) {
 		if (!item || !item.item_code || !item.warehouse) return;
+		if (this.is_service_item(item)) {
+			this.clear_qty_limits(item);
+			return;
+		}
 		const key = `${item.item_code}:${item.warehouse}:${item.batch_no || ""}:${item.uom}`;
 		const cached = this.available_stock_cache[key];
 		const now = Date.now();
 		if (cached && now - cached.ts < 60000) {
+			if (cached.is_stock_item !== undefined) item.is_stock_item = cached.is_stock_item;
 			item.available_qty = cached.qty;
 			this.update_qty_limits(item);
 			return;
@@ -2091,8 +2112,11 @@ export default {
 					]),
 				},
 			});
-			const qty = r.message && r.message.length ? flt(r.message[0].available_qty) : 0;
-			this.available_stock_cache[key] = { qty, ts: now };
+			const row = r.message && r.message.length ? r.message[0] : null;
+			const qty = row ? flt(row.available_qty) : 0;
+			// The server says whether the item maintains stock (rows loaded from orders may not know)
+			if (row && row.is_stock_item !== undefined) item.is_stock_item = row.is_stock_item;
+			this.available_stock_cache[key] = { qty, ts: now, is_stock_item: item.is_stock_item };
 			item.available_qty = qty;
 			this.update_qty_limits(item);
 		} catch (e) {

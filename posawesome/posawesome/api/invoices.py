@@ -71,11 +71,20 @@ def _get_available_stock(item):
     return get_stock_availability(item_code, warehouse)
 
 
+def _is_stock_item(item_code):
+    """True when the Item maintains stock. Service items (is_stock_item = 0) are never stock-checked."""
+    if not item_code:
+        return False
+    return bool(cint(frappe.get_cached_value("Item", item_code, "is_stock_item")))
+
+
 def _collect_stock_errors(items):
-    """Return list of items exceeding available stock."""
+    """Return list of stock items exceeding available stock (service items are skipped)."""
     errors = []
     for d in items:
         if flt(d.get("qty")) < 0:
+            continue
+        if not _is_stock_item(d.get("item_code")):
             continue
         available = _get_available_stock(d)
         requested = flt(d.get("stock_qty") or (flt(d.get("qty")) * flt(d.get("conversion_factor") or 1)))
@@ -88,7 +97,7 @@ def _collect_stock_errors(items):
                     "available_qty": available,
                 }
             )
-        return errors
+    return errors
 
 
 def _resolve_item_tax_templates(invoice_doc):
@@ -174,7 +183,7 @@ def _merge_duplicate_taxes(invoice_doc):
 
 def _should_block(pos_profile):
     block_sale = cint(
-        frappe.db.get_value("POS Profile", pos_profile, "posa_block_sale_beyond_available_qty") or 1
+        frappe.db.get_value("POS Profile", pos_profile, "posa_block_sale_beyond_available_qty") or 0
     )
     allow_negative = cint(frappe.get_value("Stock Settings", None, "allow_negative_stock"))
     return block_sale and not allow_negative
@@ -184,7 +193,9 @@ def _validate_stock_on_invoice(invoice_doc):
     if invoice_doc.doctype == "Sales Invoice" and not cint(getattr(invoice_doc, "update_stock", 0)):
         frappe.logger().debug("Skipping stock validation for Sales Invoice without stock update")
         return
-    items_to_check = [d.as_dict() for d in invoice_doc.items if d.get("is_stock_item")]
+    # Only items that maintain stock are checked; service items are skipped
+    # (_collect_stock_errors looks up Item.is_stock_item for every row).
+    items_to_check = [d.as_dict() for d in invoice_doc.items]
     if hasattr(invoice_doc, "packed_items"):
         items_to_check.extend([d.as_dict() for d in invoice_doc.packed_items])
     errors = _collect_stock_errors(items_to_check)
