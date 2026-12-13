@@ -935,6 +935,11 @@ def search_invoices_for_return(
                 # Create a copy of invoice with filtered items
                 filtered_invoice = frappe.get_doc(doctype, invoice.name)
                 filtered_invoice.items = filtered_items
+                # Delivery charge not yet reversed by earlier returns (shown only, never saved)
+                from posawesome.posawesome.api.invoice import get_returnable_delivery_charges
+
+                _charge, remaining_delivery = get_returnable_delivery_charges(doctype, invoice.name)
+                filtered_invoice.posa_delivery_charges_rate = remaining_delivery
                 data.append(filtered_invoice)
         else:
             data.append(invoice_doc)

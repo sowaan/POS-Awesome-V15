@@ -58,7 +58,7 @@
 					:deliveryChargesFilter="deliveryChargesFilter"
 					:formatCurrency="formatCurrency"
 					:currencySymbol="currencySymbol"
-					:readonly="readonly"
+					:readonly="readonly || isLinkedReturn"
 					@update:selected_delivery_charge="
 						(val) => {
 							selected_delivery_charge = val;
@@ -662,22 +662,28 @@ export default {
 			this.manual_delivery_rate = false;
 			this.selected_delivery_charge = "";
 		},
-		// Bring back the charge saved on a loaded draft. Any other invoice starts without one.
+		// Bring back the charge saved on a loaded draft, or the original invoice's charge on a
+		// return (reversed with a minus sign). Any other invoice starts without one.
 		restore_delivery_charges() {
 			this.reset_delivery_charges();
 			const doc = this.invoice_doc;
+			const isReturn = Boolean(Number(doc?.is_return));
 			if (
 				!this.pos_profile?.posa_use_delivery_charges ||
 				!doc?.posa_delivery_charges ||
-				doc.is_return ||
+				(isReturn && !doc.return_against) ||
 				doc.customer !== this.customer
 			) {
 				return;
 			}
-			const rate = this.flt(doc.posa_delivery_charges_rate, this.currency_precision);
+			let rate = this.flt(doc.posa_delivery_charges_rate, this.currency_precision);
+			if (isReturn) {
+				rate = -Math.abs(rate);
+				if (!rate) return; // Already reversed by an earlier return
+			}
 			this.base_delivery_charges_rate = rate * (doc.conversion_rate || 1);
 			this.delivery_charges_rate = rate;
-			this.manual_delivery_rate = Boolean(Number(doc.posa_manual_delivery_rate));
+			this.manual_delivery_rate = !isReturn && Boolean(Number(doc.posa_manual_delivery_rate));
 			this.selected_delivery_charge = {
 				name: doc.posa_delivery_charges,
 				rate: this.base_delivery_charges_rate,

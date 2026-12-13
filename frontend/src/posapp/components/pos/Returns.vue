@@ -608,6 +608,15 @@ export default {
 				invoice_doc.discount_amount = return_doc.discount_amount;
 				invoice_doc.additional_discount_percentage = return_doc.additional_discount_percentage;
 
+				// Delivery charges of the original invoice are reversed with a minus sign
+				if (return_doc.posa_delivery_charges && Number(return_doc.posa_delivery_charges_rate)) {
+					invoice_doc.posa_delivery_charges = return_doc.posa_delivery_charges;
+					invoice_doc.posa_delivery_charges_rate = -Math.abs(
+						Number(return_doc.posa_delivery_charges_rate),
+					);
+					invoice_doc.posa_manual_delivery_rate = 0;
+				}
+
 				// Make sure grand_total is negative for returns
 				if (return_doc.grand_total > 0) {
 					invoice_doc.grand_total = return_doc.grand_total * -1;

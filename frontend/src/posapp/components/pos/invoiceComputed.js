@@ -105,6 +105,10 @@ export default {
 	isReturnInvoice() {
 		return this.invoiceType === "Return" || (this.invoice_doc && this.invoice_doc.is_return);
 	},
+	// Return against an invoice: its delivery charge is copied from that invoice and locked
+	isLinkedReturn() {
+		return Boolean(this.invoice_doc && Number(this.invoice_doc.is_return) && this.invoice_doc.return_against);
+	},
 	blockSaleBeyondAvailableQty() {
 		return (
 			!["Order", "Quotation"].includes(this.invoiceType) &&

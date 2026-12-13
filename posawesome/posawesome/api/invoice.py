@@ -153,8 +153,30 @@ def has_manual_delivery_rate(doc):
     return bool(doc.posa_delivery_charges and cint(doc.get("posa_manual_delivery_rate")))
 
 
+def get_returnable_delivery_charges(doctype, invoice_name, exclude=None):
+    """Return (charge, amount) of delivery charges still to reverse on a return.
+
+    amount is the source invoice's delivery charge less what earlier submitted
+    returns against it already reversed, so a charge is never reversed twice.
+    """
+    source = frappe.db.get_value(
+        doctype, invoice_name, ["posa_delivery_charges", "posa_delivery_charges_rate"], as_dict=True
+    )
+    if not source or not source.posa_delivery_charges:
+        return None, 0
+    filters = {"return_against": invoice_name, "is_return": 1, "docstatus": 1}
+    if exclude:
+        filters["name"] = ["!=", exclude]
+    reversed_rates = frappe.get_all(doctype, filters=filters, pluck="posa_delivery_charges_rate")
+    remaining = abs(flt(source.posa_delivery_charges_rate)) - sum(abs(flt(r)) for r in reversed_rates)
+    return source.posa_delivery_charges, max(remaining, 0)
+
+
 def auto_set_delivery_charges(doc):
     if not doc.pos_profile:
+        return
+    if doc.is_return:
+        # A return reverses the original invoice's charge (calc_delivery_charges); never pick a new one
         return
     if has_manual_delivery_rate(doc):
         return
@@ -189,6 +211,16 @@ def calc_delivery_charges(doc):
     if not doc.pos_profile:
         return
 
+    is_linked_return = bool(doc.is_return and doc.get("return_against"))
+    if is_linked_return:
+        # Reverse the original invoice's delivery charge with a minus sign
+        charge, remaining = get_returnable_delivery_charges(
+            doc.doctype, doc.return_against, exclude=None if doc.is_new() else doc.name
+        )
+        doc.posa_delivery_charges = charge if remaining else None
+        doc.posa_delivery_charges_rate = -remaining if remaining else 0
+        doc.posa_manual_delivery_rate = 0
+
     old_doc = None
     calculate_taxes_and_totals = False
     if not doc.is_new():
@@ -205,10 +237,13 @@ def calc_delivery_charges(doc):
     charges_doc = None
     if doc.posa_delivery_charges:
         charges_doc = frappe.get_cached_doc("Delivery Charges", doc.posa_delivery_charges)
-        if has_manual_delivery_rate(doc):
+        if is_linked_return:
+            # Taken from the original invoice above, already in the invoice currency.
+            rate = flt(doc.posa_delivery_charges_rate)
+        elif has_manual_delivery_rate(doc):
             # Typed by the cashier, so already in the invoice currency.
             rate = flt(doc.posa_delivery_charges_rate)
-            if rate < 0:
+            if rate < 0 and not doc.is_return:
                 frappe.throw(_("Delivery Charges Rate cannot be negative"))
         else:
             rate = charges_doc.default_rate
@@ -218,6 +253,9 @@ def calc_delivery_charges(doc):
             if charges_profile:
                 rate = charges_profile.rate
             rate = flt(rate) / (doc.conversion_rate or 1)
+        if doc.is_return:
+            # Every amount on a return is negative, delivery charges included
+            rate = -abs(rate)
         doc.posa_delivery_charges_rate = flt(rate, doc.precision("posa_delivery_charges_rate"))
 
     if old_doc and old_doc.posa_delivery_charges:
