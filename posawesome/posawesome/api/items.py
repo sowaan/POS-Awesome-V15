@@ -839,6 +839,7 @@ def get_items_details(pos_profile, items_data, price_list=None, customer=None):
                 "serial_no_data": serial_map.get(item_code, []),
                 "rate": item_price.get("price_list_rate") or 0,
                 "price_list_rate": item_price.get("price_list_rate") or 0,
+                "price_uom": item_price.get("uom"),
                 "currency": item_price.get("currency") or price_list_currency or pos_profile.get("currency"),
                 "price_list_currency": price_list_currency,
                 "plc_conversion_rate": exchange_rate,

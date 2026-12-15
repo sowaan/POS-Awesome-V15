@@ -207,7 +207,9 @@ export default {
 		}
 
 		if (this.items.length > 0) {
-			this.update_items_details(this.items);
+			// Drafts take their price list rate from the price list again; returns
+			// keep the prices of the invoice they return against.
+			this.update_items_details(this.items, { repriceFromPriceList: !data.is_return });
 			this.posa_offers = data.posa_offers || [];
 			this.items.forEach((item) => {
 				if (!item.posa_row_id) {
@@ -1488,7 +1490,7 @@ export default {
 	},
 
 	// Update details for all items (fetch from backend)
-	async update_items_details(items) {
+	async update_items_details(items, { repriceFromPriceList = false } = {}) {
 		if (!items?.length) return;
 		if (!this.pos_profile) return;
 
@@ -1514,7 +1516,9 @@ export default {
 						item.has_serial_no = updated_item.has_serial_no;
 						item.batch_no_data = updated_item.batch_no_data;
 						item.serial_no_data = updated_item.serial_no_data;
-						if (updated_item.rate !== undefined) {
+						if (repriceFromPriceList && !item.locked_price) {
+							this.reprice_loaded_item(item, updated_item);
+						} else if (updated_item.rate !== undefined) {
 							const force =
 								this.pos_profile?.posa_force_price_from_customer_price_list !== false;
 							const price = updated_item.price_list_rate ?? updated_item.rate ?? 0;
@@ -1542,6 +1546,55 @@ export default {
 				color: "error",
 			});
 		}
+	},
+
+	// A saved draft keeps its rows' prices as they were saved. Take the price list
+	// rate from the price list again and rebuild the rate from the saved discount
+	// percentage, so a discount never shows as part of the price list rate.
+	reprice_loaded_item(item, details) {
+		const price = flt(details.price_list_rate);
+		if (!price) return; // No Item Price: keep what the draft saved
+
+		// Only reprice in the company currency; converted drafts keep their values
+		const companyCurrency = this.pos_profile.currency;
+		const currency = this.selected_currency || companyCurrency;
+		if (currency !== companyCurrency || (details.currency && details.currency !== currency)) {
+			return;
+		}
+
+		// A batch with its own price sets the price list rate from the batch
+		if (item.batch_no) {
+			const batch = (details.batch_no_data || []).find((b) => b.batch_no === item.batch_no);
+			if (batch && flt(batch.batch_price)) return;
+		}
+
+		// A price saved for the stock UOM is per stock unit
+		const priceIsForRowUom = details.price_uom && details.price_uom === item.uom;
+		const priceListRate = this.flt(
+			priceIsForRowUom ? price : price * flt(item.conversion_factor || 1),
+			this.currency_precision,
+		);
+		if (this.flt(item.price_list_rate, this.currency_precision) === priceListRate) return;
+
+		const discountPercentage = flt(item.discount_percentage);
+		let discountAmount = 0;
+		if (discountPercentage) {
+			discountAmount = this.flt(
+				(priceListRate * discountPercentage) / 100,
+				this.currency_precision,
+			);
+		} else if (flt(item.discount_amount) > 0) {
+			discountAmount = flt(item.discount_amount);
+		}
+
+		item.price_list_rate = priceListRate;
+		item.base_price_list_rate = priceListRate;
+		item.discount_amount = discountAmount;
+		item.base_discount_amount = discountAmount;
+		item.rate = this.flt(priceListRate - discountAmount, this.currency_precision);
+		item.base_rate = item.rate;
+		item.amount = this.flt(flt(item.qty) * item.rate, this.currency_precision);
+		item.base_amount = item.amount;
 	},
 
 	// Resolve and cache each item's tax template while online. Offline invoices
@@ -1718,16 +1771,19 @@ export default {
 								}
 							}
 						} else {
-							// Preserve discounted price when an offer is applied so the
-							// rate doesn't revert to the original price list value.
+							// An offer is applied: leave the discounted rate alone, but keep
+							// the price list rate at the undiscounted list price. Using the
+							// discounted base_rate here made a saved draft carry the discount
+							// in its price list rate, and the offer was then applied again.
 							const baseCurrency = vm.price_list_currency || vm.pos_profile.currency;
+							const base_price_list_rate = item.base_price_list_rate || data.price_list_rate;
 							if (vm.selected_currency !== baseCurrency) {
 								item.price_list_rate = vm.flt(
-									item.base_rate * vm.exchange_rate,
+									base_price_list_rate * vm.exchange_rate,
 									vm.currency_precision,
 								);
 							} else {
-								item.price_list_rate = item.base_rate;
+								item.price_list_rate = base_price_list_rate;
 							}
 						}
 
@@ -1907,6 +1963,38 @@ export default {
 		}
 	},
 
+	// After the price list rate of a row changes, keep its discount: a discount
+	// percentage (from the cashier or an offer) is applied to the new price, and
+	// a rate the cashier typed stays as typed with its discount measured again.
+	reapply_row_discount(item) {
+		const prec = this.currency_precision;
+		const priceListRate = flt(item.price_list_rate);
+		const basePriceListRate = flt(item.base_price_list_rate ?? item.price_list_rate);
+
+		if (item._manual_rate_set) {
+			item.discount_amount = this.flt(priceListRate - flt(item.rate), prec);
+			item.base_discount_amount = this.flt(basePriceListRate - flt(item.base_rate), prec);
+			item.discount_percentage = priceListRate
+				? this.flt((item.discount_amount / priceListRate) * 100, this.float_precision)
+				: 0;
+			return;
+		}
+
+		const discountPercentage = flt(item.discount_percentage);
+		if (discountPercentage) {
+			item.discount_amount = this.flt((priceListRate * discountPercentage) / 100, prec);
+			item.base_discount_amount = this.flt((basePriceListRate * discountPercentage) / 100, prec);
+		} else if (flt(item.discount_amount) > 0) {
+			// A fixed discount amount without a percentage stays the same amount
+			item.base_discount_amount = flt(item.base_discount_amount ?? item.discount_amount);
+		} else {
+			return;
+		}
+
+		item.rate = this.flt(priceListRate - flt(item.discount_amount), prec);
+		item.base_rate = this.flt(basePriceListRate - flt(item.base_discount_amount), prec);
+	},
+
 	// Apply cached price list rates to existing invoice items
 	async apply_cached_price_list(price_list) {
 		const cached = await getCachedPriceListItems(price_list);
@@ -1922,6 +2010,8 @@ export default {
 		this.items.forEach((item) => {
 			const ci = map[item.item_code];
 			if (!ci) return;
+			// Rows of a return against an invoice keep that invoice's prices
+			if (item.locked_price) return;
 
 			const newRate = ci.rate || ci.price_list_rate;
 			const priceCurrency = ci.currency || this.selected_currency;
@@ -1979,6 +2069,9 @@ export default {
 					}
 				}
 			}
+
+			// The rate above is the undiscounted price: apply the row's discount again
+			this.reapply_row_discount(item);
 
 			// Recalculate final amounts
 			item.amount = this.flt(item.qty * item.rate, this.currency_precision);
