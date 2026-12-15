@@ -66,6 +66,8 @@ def create_sales_order(doc):
         and getattr(doc, "posa_delivery_date", None)
         and not doc.update_stock
         and frappe.get_value("POS Profile", doc.pos_profile, "posa_allow_sales_order")
+        # An invoice billed from a Sales Order is already linked to it
+        and not any(item.get("sales_order") for item in doc.items)
     ):
         sales_order_doc = make_sales_order(doc.name)
         if sales_order_doc:

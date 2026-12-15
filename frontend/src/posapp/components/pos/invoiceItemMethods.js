@@ -809,6 +809,10 @@ export default {
 				// the referenced Sales or POS Invoice
 				...(item.sales_invoice_item && { sales_invoice_item: item.sales_invoice_item }),
 				...(item.pos_invoice_item && { pos_invoice_item: item.pos_invoice_item }),
+				// Keep the link to the Sales Order row this item is billed against,
+				// so the invoice stays connected to the order on every save
+				...(item.so_detail && { so_detail: item.so_detail }),
+				...(item.so_detail && item.sales_order && { sales_order: item.sales_order }),
 				discount_percentage: flt(item.discount_percentage),
 				batch_no: item.batch_no,
 				posa_notes: item.posa_notes,

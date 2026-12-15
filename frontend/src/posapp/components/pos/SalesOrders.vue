@@ -331,7 +331,16 @@ export default {
 					// Copied orders can share row ids; the cart needs a different one per row
 					const posa_row_id = row_ids.has(item.posa_row_id) ? "" : item.posa_row_id;
 					if (posa_row_id) row_ids.add(posa_row_id);
-					return { ...item, qty, amount, uom, rate, posa_row_id, so_detail: item.name };
+					return {
+						...item,
+						qty,
+						amount,
+						uom,
+						rate,
+						posa_row_id,
+						sales_order: item.parent,
+						so_detail: item.name,
+					};
 				});
 			return {
 				...orders[0],
